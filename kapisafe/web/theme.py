@@ -82,7 +82,33 @@ a { color: var(--accent); }
 .stButton > button[kind="primary"] p, .stButton > button[kind="primary"] div { color: #0b0e14 !important; }
 .stButton > button[kind="primary"]:hover { background: #ff8c38; border-color: #ff8c38; color: #0b0e14; }
 [data-testid="stCaptionContainer"], .stCaption { color: var(--muted) !important; }
-[data-testid="stSegmentedControl"] button, [data-testid="stBaseButton-segmented_control"] { font-size: 0.85rem; }
+/* Segmented control (Kaynak / Göster seçicileri): varsayılan beyaz zemin burada eziliyor */
+[data-testid="stSegmentedControl"] { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 3px; }
+[data-testid="stSegmentedControl"] label,
+[data-testid="stSegmentedControl"] button,
+[data-testid="stBaseButton-segmented_control"],
+[data-testid="stBaseButton-segmentedControlActive"] {
+  background: transparent !important; border: none !important; color: var(--muted) !important;
+  font-size: 0.85rem !important; border-radius: 7px !important; box-shadow: none !important;
+}
+[data-testid="stSegmentedControl"] label:hover,
+[data-testid="stSegmentedControl"] button:hover { background: rgba(255,255,255,0.04) !important; color: var(--text) !important; }
+[data-testid="stSegmentedControl"] label[data-checked="true"],
+[data-testid="stSegmentedControl"] label:has(input:checked),
+[data-testid="stBaseButton-segmentedControlActive"] {
+  background: var(--panel) !important; color: var(--strong) !important;
+  border: 1px solid var(--border2) !important; font-weight: 600 !important;
+}
+[data-testid="stSegmentedControl"] label[data-checked="true"] p,
+[data-testid="stSegmentedControl"] button[aria-checked="true"] p { color: var(--strong) !important; }
+[data-testid="stSegmentedControl"] p { color: inherit !important; font-size: 0.85rem !important; margin: 0 !important; }
+/* Streamlit toggle ve genel radio/checkbox etiketleri her zeminde okunur olsun */
+.stToggle label p, .stCheckbox label p, .stRadio label p { color: var(--text) !important; }
+[data-baseweb="select"] * { color: var(--text) !important; }
+[data-baseweb="popover"] { background: var(--panel) !important; }
+[data-baseweb="menu"] { background: var(--panel) !important; border: 1px solid var(--border) !important; }
+[data-baseweb="menu"] li { color: var(--text) !important; }
+[data-baseweb="menu"] li:hover { background: rgba(255,122,26,0.12) !important; }
 
 /* ---------- kartlar ---------- */
 .ks-card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 1.3rem 1.4rem; }
@@ -274,7 +300,7 @@ def verdict(live, identity, caps, advice, label, redacted) -> str:
 
 def how_it_works() -> str:
     steps = [
-        ("01", "Bul", "27 servis imzası, yüksek entropili değerler, base64 içine gizlenmiş sırlar ve kendi özel kuralların taranır."),
+        ("01", "Bul", "58 servis imzası, yüksek entropili değerler, base64 içine gizlenmiş sırlar ve kendi özel kuralların taranır."),
         ("02", "Doğrula", "Bulunan anahtar sağlayıcının resmî, salt-okunur kimlik uç noktasına sorulur: canlı mı, kime ait, nelere erişir?"),
         ("03", "Puanla", "Bulgular tek bir 0–100 risk skoruna indirilir. Canlı doğrulanmış anahtar skoru en çok yükseltendir."),
         ("04", "Harekete geç", "Her bulgu için iptal adımı, KVKK 72 saat uyarısı ve Kurul bildirim taslağı hazır gelir."),

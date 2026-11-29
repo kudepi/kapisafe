@@ -4,6 +4,7 @@ Komutlar:
     kapisafe scan <yol|.zip> [--verify] [--html R] [--json J] [--sarif S] [--fail-on high|medium|low]
                   [--baseline B] [--write-baseline B] [--rules .kapisafe.toml] [--kvkk-draft T.md]
     kapisafe watch <yol> [--interval 3]   (klasörü sürekli izler, yalnız YENİ bulguları bildirir)
+    kapisafe search-github "<GitHub arama sorgusu>" --token <kendi-token'ın>   (GitHub'ın resmî genel kod aramasında hedefli tarama)
     kapisafe ui                            (web arayüzünü başlatır, Streamlit)
     kapisafe scan-repo <genel-github-url> [--no-history] [--html R]
     kapisafe check-key "<anahtar>" [--secret "<aws-secret>"]
@@ -17,7 +18,7 @@ import os
 import stat
 import sys
 
-from . import __version__, baseline, detectors, remediation, report, risk, sarif, scanner, verifiers
+from . import __version__, baseline, detectors, osint, remediation, report, risk, sarif, scanner, verifiers
 
 RANK = {"low": 1, "medium": 2, "high": 3}
 COLORS = {"high": "\033[31m", "medium": "\033[33m", "low": "\033[34m"}
@@ -183,6 +184,23 @@ def cmd_install_hook(args):
     print(f"Pre-commit kancası kuruldu: {hook}")
 
 
+def cmd_search_github(args):
+    try:
+        hits = osint.search_public_code(args.query, args.token, max_results=args.limit)
+    except (ValueError, RuntimeError) as e:
+        print(f"Hata: {e}", file=sys.stderr)
+        sys.exit(2)
+    total = sum(len(h.findings) for h in hits)
+    print(f"\n{len(hits)} dosya tarandı, {total} bulgu.\n")
+    for h in hits:
+        if not h.findings:
+            continue
+        print(f"— {h.repo}/{h.path}")
+        print(f"  {h.html_url}")
+        _print_findings(h.findings)
+        print()
+
+
 def cmd_watch(args):
     print(f"İzleniyor: {args.path}  (durdurmak için Ctrl+C)")
 
@@ -245,6 +263,12 @@ def main():
     p = sub.add_parser("watch", help="Klasörü sürekli izle, yeni bulguları anında bildir")
     p.add_argument("path"); p.add_argument("--interval", type=float, default=3.0)
     p.set_defaults(func=cmd_watch)
+
+    p = sub.add_parser("search-github", help="GitHub'ın resmî genel kod aramasında hedefli tara (kendi token'ınla)")
+    p.add_argument("query", help='GitHub arama söz dizimi, ör. "SIRKET_API_" in:file')
+    p.add_argument("--token", required=True, help="Kendi GitHub Personal Access Token'ın")
+    p.add_argument("--limit", type=int, default=30)
+    p.set_defaults(func=cmd_search_github)
 
     p = sub.add_parser("ui", help="Web arayüzünü başlat (Streamlit)")
     p.add_argument("--port", type=int); p.set_defaults(func=cmd_ui)

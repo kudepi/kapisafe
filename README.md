@@ -25,12 +25,22 @@ Gitleaks, TruffleHog ve GitGuardian iyi araçlar. KapiSafe'in eklediği:
 | KVKK 72 saat uyarısı + Kurul bildirim taslağı | yok | **var** |
 | Bulunca "ne yapmalıyım" | yok | **her tür için iptal adımları** |
 | Tek sayıyla aciliyet | yok | **0-100 risk skoru** (canlı anahtar en ağır) |
+| GitHub'ın resmî genel kod aramasında hedefli OSINT | yok | **var (`search-github`)** |
+| 25 serviste canlı doğrulama | birkaçında | **var** |
 | Çıktı dili | İngilizce | **Türkçe** |
+
+## GitHub'da hedefli arama (OSINT)
+
+GitHub'ın kendi, herkese açık **Code Search** API'si üzerinden tek bir sorguyla arama yapar — "şirketimin özel anahtar biçimi başka bir yerde public olarak göründü mü?" gibi. Kendi GitHub token'ını ister (kimliksiz arama GitHub tarafından çok sıkı sınırlanır). İnterneti rastgele dolaşmaz; yalnızca yazdığın sorguyu GitHub'a gönderir, dönen sonuçları aynı tespit motorundan geçirir.
+
+```bash
+kapisafe search-github '"SIRKET_API_" in:file' --token ghp_...
+```
 
 ## Özellikler
 
 **Bulma**
-- 27 servis imzası: GitHub, AWS, Stripe, Slack, Google, GitLab, npm, SendGrid, Twilio, Telegram, Discord, Mailgun, OpenAI, Anthropic, Azure Storage, JWT, özel anahtar blokları, veritabanı bağlantı dizeleri...
+- 58 servis imzası: GitHub, AWS, Stripe, Slack, Google, GitLab, npm, SendGrid, Twilio, Telegram, Discord, Mailgun, OpenAI, Anthropic, Azure Storage, JWT, özel anahtar blokları, veritabanı bağlantı dizeleri...
 - Yüksek entropili değerler; `your_api_key_here` gibi yer tutucular elenir
 - **Base64 içine gizlenmiş sırlar**
 - **Özel kurallar**: kendi şirket anahtar biçimin için `.kapisafe.toml`
@@ -39,7 +49,10 @@ Gitleaks, TruffleHog ve GitGuardian iyi araçlar. KapiSafe'in eklediği:
 - **ZIP** arşivleri diske çıkarılmadan taranır (zip-slip ve zip-bomba korumalı)
 
 **Doğrulama** (`--verify`, `check-key`): anahtarı sağlayıcının *kendi, salt-okunur* kimlik uç noktasına sorar: canlı mı, kime ait, hangi yetkilere sahip?
-GitHub, AWS, Stripe, Slack, GitLab, npm, SendGrid, OpenAI, Telegram, Discord.
+
+**25 serviste canlı doğrulama:** GitHub, GitLab, Stripe, Slack, AWS, npm, SendGrid, OpenAI, Telegram, Discord, Cloudflare, DigitalOcean, Heroku, Notion, Linear, PagerDuty, CircleCI, Asana, Vercel, Datadog, New Relic.
+
+**Doğrulama yok, nedeni belli:** Shopify / Supabase / Algolia / Okta / Mapbox / Zendesk / Docker Hub — doğrulamak için anahtarın kendisinde bulunmayan ek bilgi gerekir (mağaza adı, proje referansı, kiracı alan adı gibi); bunları uydurmak yerine arayüzde ve CLI'da açıkça "ek bilgi gerekiyor" diye işaretlenir. PyPI upload token'ları için sağlayıcı hiç "kimdir" uç noktası sunmuyor.
 
 **Çalışma şekilleri**
 - `scan`, `scan-repo`, `check-key`, **`watch`** (klasörü sürekli izle, yalnız yeni bulguları bildir)
@@ -106,7 +119,7 @@ KapiSafe **yalnızca** senin yerel dosyalarına, **herkese açık** depolara ve 
 
 - **Motor, CLI, baseline, ZIP, git geçmişi, KVKK taslağı, risk skoru:** birim testlerle doğrulandı.
 - **GitHub, Stripe doğrulayıcıları:** daha önce gerçek uç noktalara karşı denendi (Stripe sahte anahtarı doğru reddetti). GitHub için kendi makinende gerçek bir token'la bir kez denemen önerilir.
-- **GitLab, npm, SendGrid, OpenAI, Telegram, Discord doğrulayıcıları:** yayınlanmış API belgelerine göre yazıldı ve **sahte HTTP yanıtlarıyla** test edildi; **gerçek servislerle henüz denenmedi.**
+- **GitLab, npm, SendGrid, OpenAI, Telegram, Discord, Cloudflare, DigitalOcean, Heroku, Notion, Linear, PagerDuty, CircleCI, Asana, Vercel, Datadog, New Relic doğrulayıcıları:** yayınlanmış API belgelerine göre yazıldı ve **sahte HTTP yanıtlarıyla** test edildi; **gerçek servislerle henüz denenmedi.** Cloudflare ve Datadog, sağlayıcının *tam bu amaç için* sunduğu resmî "doğrula" uç noktasını kullanıyor (`/tokens/verify`, `/api/v1/validate`).
 - **AWS doğrulayıcısı:** mantık yazıldı, gerçek hesapla denenmedi.
 - **İyzico, PayTR, Netgsm:** desenler resmî belgelerle teyit edilmedi; değişken adı eşleşmesine dayanır, **düşük güven** olarak işaretlenir ve canlı doğrulama yoktur.
 - **KVKK çıktıları** taslaktır, hukuki görüş değildir.

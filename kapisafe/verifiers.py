@@ -156,6 +156,15 @@ def _simple_get(url, headers=None, **kw):
         return None, f"Bağlantı hatası: {e}"
 
 
+def _simple_post(url, headers=None, json_body=None, **kw):
+    if requests is None:
+        return None, "requests kütüphanesi kurulu değil"
+    try:
+        return requests.post(url, headers=headers or {}, json=json_body or {}, timeout=TIMEOUT, **kw), None
+    except Exception as e:
+        return None, f"Bağlantı hatası: {e}"
+
+
 def _dead(note):
     return {"live": False, "identity": None, "capabilities": [], "raw_note": note}
 
@@ -244,6 +253,169 @@ def verify_discord_webhook(url: str) -> dict:
             "capabilities": ["Bu kanala herkes adına mesaj gönderebilir"], "raw_note": "GET webhook ile doğrulandı (mesaj gönderilmedi)"}
 
 
+def verify_cloudflare_token(token: str) -> dict:
+    """Cloudflare'in TAM BU AMAÇ için sunduğu resmî uç noktası: token doğrulama."""
+    r, err = _simple_get("https://api.cloudflare.com/client/v4/user/tokens/verify",
+                          {"Authorization": f"Bearer {token}"})
+    if err:
+        return _unavailable(err)
+    if r.status_code in (400, 401, 403):
+        return _dead("Token geçersiz veya devre dışı")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    d = r.json().get("result", {})
+    status = d.get("status", "?")
+    return {"live": status == "active", "identity": f"Cloudflare token: {d.get('id', '?')} (durum: {status})",
+            "capabilities": ["Token geçerli — hangi bölge/izinlere sahip olduğunu Cloudflare panelinden kontrol et"],
+            "raw_note": "GET /user/tokens/verify ile doğrulandı"}
+
+
+def verify_digitalocean_token(token: str) -> dict:
+    r, err = _simple_get("https://api.digitalocean.com/v2/account", {"Authorization": f"Bearer {token}"})
+    if err:
+        return _unavailable(err)
+    if r.status_code == 401:
+        return _dead("Token geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    a = r.json().get("account", {})
+    return {"live": True, "identity": f"DigitalOcean hesabı: {a.get('email', '?')} (durum: {a.get('status', '?')})",
+            "capabilities": [f"Droplet limiti: {a.get('droplet_limit', '?')}"],
+            "raw_note": "GET /v2/account ile doğrulandı"}
+
+
+def verify_heroku_key(key: str) -> dict:
+    r, err = _simple_get("https://api.heroku.com/account",
+                          {"Authorization": f"Bearer {key}", "Accept": "application/vnd.heroku+json; version=3"})
+    if err:
+        return _unavailable(err)
+    if r.status_code == 401:
+        return _dead("Anahtar geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    d = r.json()
+    return {"live": True, "identity": f"Heroku hesabı: {d.get('email', '?')}",
+            "capabilities": ["Hesaba tam erişim — acil iptal gerektirir"],
+            "raw_note": "GET /account ile doğrulandı"}
+
+
+def verify_notion_token(token: str) -> dict:
+    r, err = _simple_get("https://api.notion.com/v1/users/me",
+                          {"Authorization": f"Bearer {token}", "Notion-Version": "2022-06-28"})
+    if err:
+        return _unavailable(err)
+    if r.status_code == 401:
+        return _dead("Token geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    d = r.json()
+    return {"live": True, "identity": f"Notion entegrasyonu: {d.get('name', '?')} (tür: {d.get('type', '?')})",
+            "capabilities": ["Bağlı sayfalara okuma/yazma erişimi olabilir"],
+            "raw_note": "GET /v1/users/me ile doğrulandı"}
+
+
+def verify_linear_key(key: str) -> dict:
+    r, err = _simple_post("https://api.linear.app/graphql", {"Authorization": key},
+                          {"query": "{ viewer { id name email } }"})
+    if err:
+        return _unavailable(err)
+    if r.status_code in (400, 401):
+        return _dead("Anahtar geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    v = (r.json().get("data") or {}).get("viewer")
+    if not v:
+        return _dead("Anahtar geçersiz veya iptal edilmiş")
+    return {"live": True, "identity": f"Linear kullanıcısı: {v.get('name', '?')} ({v.get('email', '?')})",
+            "capabilities": ["Takımın Linear verisine (iş akışları, yorumlar) erişebilir"],
+            "raw_note": "GraphQL viewer sorgusuyla doğrulandı"}
+
+
+def verify_pagerduty_key(key: str) -> dict:
+    r, err = _simple_get("https://api.pagerduty.com/users/me", {"Authorization": f"Token token={key}"})
+    if err:
+        return _unavailable(err)
+    if r.status_code in (401, 403):
+        return _dead("Anahtar geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    u = r.json().get("user", {})
+    return {"live": True, "identity": f"PagerDuty kullanıcısı: {u.get('name', '?')} ({u.get('email', '?')})",
+            "capabilities": ["Nöbet/olay yönetimine erişebilir"], "raw_note": "GET /users/me ile doğrulandı"}
+
+
+def verify_circleci_token(token: str) -> dict:
+    r, err = _simple_get("https://circleci.com/api/v2/me", {"Circle-Token": token})
+    if err:
+        return _unavailable(err)
+    if r.status_code in (401, 403):
+        return _dead("Token geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    return {"live": True, "identity": f"CircleCI kullanıcısı: {r.json().get('login', '?')}",
+            "capabilities": ["Build geçmişine ve ortam değişkenlerine erişebilir"],
+            "raw_note": "GET /me ile doğrulandı"}
+
+
+def verify_asana_token(token: str) -> dict:
+    r, err = _simple_get("https://app.asana.com/api/1.0/users/me", {"Authorization": f"Bearer {token}"})
+    if err:
+        return _unavailable(err)
+    if r.status_code == 401:
+        return _dead("Token geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    d = r.json().get("data", {})
+    return {"live": True, "identity": f"Asana kullanıcısı: {d.get('name', '?')} ({d.get('email', '?')})",
+            "capabilities": ["Erişilen çalışma alanlarındaki tüm görevlere erişebilir"],
+            "raw_note": "GET /users/me ile doğrulandı"}
+
+
+def verify_vercel_token(token: str) -> dict:
+    r, err = _simple_get("https://api.vercel.com/v2/user", {"Authorization": f"Bearer {token}"})
+    if err:
+        return _unavailable(err)
+    if r.status_code in (401, 403):
+        return _dead("Token geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    u = r.json().get("user", {})
+    return {"live": True, "identity": f"Vercel kullanıcısı: {u.get('username', '?')} ({u.get('email', '?')})",
+            "capabilities": ["Projelere ve ortam değişkenlerine erişebilir"],
+            "raw_note": "GET /v2/user ile doğrulandı"}
+
+
+def verify_datadog_key(key: str) -> dict:
+    """Datadog'un TAM BU AMAÇ için sunduğu resmî uç noktası: API key doğrulama."""
+    r, err = _simple_get("https://api.datadoghq.com/api/v1/validate", {"DD-API-KEY": key})
+    if err:
+        return _unavailable(err)
+    if r.status_code in (401, 403):
+        return _dead("Anahtar geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    return {"live": bool(r.json().get("valid")), "identity": "Datadog hesabı (anahtar geçerli)",
+            "capabilities": ["Metrik ve log gönderimi için kullanılabilir"],
+            "raw_note": "GET /api/v1/validate ile doğrulandı"}
+
+
+def verify_newrelic_key(key: str) -> dict:
+    r, err = _simple_post("https://api.newrelic.com/graphql", {"Api-Key": key},
+                          {"query": "{ actor { user { name email } } }"})
+    if err:
+        return _unavailable(err)
+    if r.status_code in (401, 403):
+        return _dead("Anahtar geçersiz veya iptal edilmiş")
+    if r.status_code != 200:
+        return _unavailable(f"Beklenmeyen yanıt: {r.status_code}")
+    u = (((r.json().get("data") or {}).get("actor") or {}).get("user") or {})
+    if not u:
+        return _dead("Anahtar geçersiz veya iptal edilmiş")
+    return {"live": True, "identity": f"New Relic kullanıcısı: {u.get('name', '?')} ({u.get('email', '?')})",
+            "capabilities": ["Hesabın tüm telemetri verisine (NerdGraph) erişebilir"],
+            "raw_note": "NerdGraph actor.user sorgusuyla doğrulandı"}
+
+
 VERIFIERS = {
     "github_pat": lambda key, **kw: verify_github_pat(key),
     "github_oauth": lambda key, **kw: verify_github_pat(key),
@@ -257,8 +429,28 @@ VERIFIERS = {
     "sendgrid_key": lambda key, **kw: verify_sendgrid_key(key),
     "openai_key": lambda key, **kw: verify_openai_key(key),
     "anthropic_key": lambda key, **kw: _unavailable("Anthropic için salt-okunur kimlik uç noktası doğrulanmadı; panelden kontrol et"),
+    "shopify_token": lambda key, **kw: _unavailable("Doğrulama için mağaza adı (myshop.myshopify.com) gerekir; bu bilgi anahtardan çıkarılamaz"),
+    "supabase_key": lambda key, **kw: _unavailable("Doğrulama için proje referansı (project ref) gerekir; bu bilgi anahtardan çıkarılamaz"),
+    "algolia_admin_key": lambda key, **kw: _unavailable("Doğrulama için Application ID gerekir; bu bilgi anahtardan çıkarılamaz"),
+    "okta_token": lambda key, **kw: _unavailable("Doğrulama için Okta kiracı (tenant) alan adı gerekir; bu bilgi anahtardan çıkarılamaz"),
+    "mapbox_token": lambda key, **kw: _unavailable("Doğrulama için hesap kullanıcı adı gerekir; bu bilgi anahtardan çıkarılamaz"),
+    "zendesk_token": lambda key, **kw: _unavailable("Doğrulama için Zendesk alt alan adı (subdomain) gerekir; bu bilgi anahtardan çıkarılamaz"),
+    "pypi_token": lambda key, **kw: _unavailable("PyPI, upload token'ları için salt-okunur bir 'kimdir' uç noktası sunmuyor; token'ı PyPI hesabından kontrol et"),
+    "dockerhub_token": lambda key, **kw: _unavailable("Doğrulama için Docker Hub kullanıcı adı gerekir; bu bilgi anahtardan çıkarılamaz"),
+    "twitter_bearer": lambda key, **kw: _unavailable("X/Twitter bearer token doğrulaması kapsam gerektirir ve güvenilir tek-adımda yapılamıyor; panelden kontrol et"),
     "telegram_bot": lambda key, **kw: verify_telegram_bot(key),
     "discord_webhook": lambda key, **kw: verify_discord_webhook(key),
+    "cloudflare_token": lambda key, **kw: verify_cloudflare_token(key),
+    "digitalocean_token": lambda key, **kw: verify_digitalocean_token(key),
+    "heroku_key": lambda key, **kw: verify_heroku_key(key),
+    "notion_token": lambda key, **kw: verify_notion_token(key),
+    "linear_api_key": lambda key, **kw: verify_linear_key(key),
+    "pagerduty_key": lambda key, **kw: verify_pagerduty_key(key),
+    "circleci_token": lambda key, **kw: verify_circleci_token(key),
+    "asana_token": lambda key, **kw: verify_asana_token(key),
+    "vercel_token": lambda key, **kw: verify_vercel_token(key),
+    "datadog_api_key": lambda key, **kw: verify_datadog_key(key),
+    "newrelic_key": lambda key, **kw: verify_newrelic_key(key),
 }
 
 

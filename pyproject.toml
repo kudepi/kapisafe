@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kapisafe"
-version = "0.2.0"
+version = "0.3.0"
 description = "Sır / API anahtarı sızıntı tarayıcı, KVKK duyarlı (Kudepi)"
 readme = "README.md"
 requires-python = ">=3.9"

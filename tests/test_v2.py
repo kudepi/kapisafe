@@ -176,3 +176,133 @@ def test_kvkk_draft_counts_and_disclaimer():
     r = scanner.scan_text_blob("a@b.com\n10000000146\n")
     d = remediation.kvkk_draft(r, company="Kudepi A.Ş.")
     assert "Kudepi A.Ş." in d and "hukuki görüş değildir" in d and "T.C. kimlik numarası: 1" in d
+
+
+# ---------- OSINT: GitHub genel kod araması ----------
+def test_osint_requires_own_token():
+    from kapisafe import osint
+    with pytest.raises(ValueError):
+        osint.search_public_code("foo", token="")
+
+
+def test_osint_parses_hits_and_scans_snippets(monkeypatch):
+    from kapisafe import osint
+
+    class R:
+        status_code = 200
+        def json(self):
+            return {"items": [{
+                "repository": {"full_name": "someone/repo"},
+                "path": "config/.env",
+                "html_url": "https://github.com/someone/repo/blob/main/config/.env",
+                "text_matches": [{"fragment": "GITHUB_TOKEN=" + ghp()}],
+            }]}
+
+    class FakeReqs:
+        def get(self, url, headers=None, params=None, timeout=None):
+            assert headers["Authorization"] == "Bearer kendi-token"
+            return R()
+
+    monkeypatch.setattr(osint, "requests", FakeReqs())
+    hits = osint.search_public_code('"foo" in:file', token="kendi-token")
+    assert hits[0].repo == "someone/repo"
+    assert any(f.type == "github_pat" for f in hits[0].findings)
+
+
+def test_osint_rejects_bad_token(monkeypatch):
+    from kapisafe import osint
+
+    class R:
+        status_code = 401
+        def json(self):
+            return {}
+
+    class FakeReqs:
+        def get(self, *a, **k):
+            return R()
+
+    monkeypatch.setattr(osint, "requests", FakeReqs())
+    with pytest.raises(RuntimeError):
+        osint.search_public_code("x", token="kötü")
+
+
+def test_every_new_signature_has_advice_and_valid_regex():
+    import re
+    for t, _, pattern, _ in detectors.SIGNATURES:
+        re.compile(pattern)
+        assert t in remediation.STEPS, t
+    assert len(detectors.SIGNATURES) >= 55
+
+
+# ---------- v0.3.0'da eklenen yeni doğrulayıcılar ----------
+class FakePostResp:
+    def __init__(self, code, body=None):
+        self.status_code, self._b = code, body or {}
+    def json(self):
+        return self._b
+
+
+class FakeReqs2:
+    def __init__(self, resp):
+        self.resp = resp
+        self.calls = []
+
+    def get(self, url, headers=None, **kw):
+        self.calls.append(("GET", url, headers))
+        return self.resp
+
+    def post(self, url, headers=None, json=None, **kw):
+        self.calls.append(("POST", url, headers, json))
+        return self.resp
+
+
+@pytest.mark.parametrize("fn,body,expect", [
+    (verifiers.verify_cloudflare_token, {"result": {"id": "t1", "status": "active"}}, "active"),
+    (verifiers.verify_digitalocean_token, {"account": {"email": "a@b.com", "status": "active", "droplet_limit": 10}}, "a@b.com"),
+    (verifiers.verify_heroku_key, {"email": "a@b.com"}, "a@b.com"),
+    (verifiers.verify_notion_token, {"name": "Entegrasyon X", "type": "bot"}, "Entegrasyon X"),
+    (verifiers.verify_pagerduty_key, {"user": {"name": "Ayşe", "email": "a@b.com"}}, "Ayşe"),
+    (verifiers.verify_circleci_token, {"login": "kudepi"}, "kudepi"),
+    (verifiers.verify_asana_token, {"data": {"name": "Mehmet", "email": "a@b.com"}}, "Mehmet"),
+    (verifiers.verify_vercel_token, {"user": {"username": "kudepi", "email": "a@b.com"}}, "kudepi"),
+    (verifiers.verify_datadog_key, {"valid": True}, "Datadog"),
+])
+def test_get_based_verifiers_live_and_dead(monkeypatch, fn, body, expect):
+    monkeypatch.setattr(verifiers, "requests", FakeReqs2(FakePostResp(200, body)))
+    v = fn("tok")
+    assert v["live"] is True
+    assert expect in (str(v["identity"]) + str(v["capabilities"]))
+    monkeypatch.setattr(verifiers, "requests", FakeReqs2(FakePostResp(401)))
+    assert fn("tok")["live"] is False
+
+
+def test_linear_and_newrelic_graphql_verifiers(monkeypatch):
+    monkeypatch.setattr(verifiers, "requests", FakeReqs2(FakePostResp(200, {"data": {"viewer": {"name": "Ayşe", "email": "a@b.com"}}})))
+    v = verifiers.verify_linear_key("tok")
+    assert v["live"] is True and "Ayşe" in v["identity"]
+
+    monkeypatch.setattr(verifiers, "requests", FakeReqs2(FakePostResp(200, {"data": {"viewer": None}})))
+    assert verifiers.verify_linear_key("tok")["live"] is False
+
+    monkeypatch.setattr(verifiers, "requests", FakeReqs2(FakePostResp(200, {"data": {"actor": {"user": {"name": "Mehmet", "email": "a@b.com"}}}})))
+    v = verifiers.verify_newrelic_key("tok")
+    assert v["live"] is True and "Mehmet" in v["identity"]
+
+
+def test_linear_uses_raw_authorization_header_not_bearer(monkeypatch):
+    fake = FakeReqs2(FakePostResp(200, {"data": {"viewer": {"name": "x", "email": "y"}}}))
+    monkeypatch.setattr(verifiers, "requests", fake)
+    verifiers.verify_linear_key("lin_api_abc")
+    _, _, headers, _ = fake.calls[0]
+    assert headers["Authorization"] == "lin_api_abc"  # Bearer onekli degil
+
+
+def test_cloudflare_verify_endpoint_is_the_official_one():
+    import inspect
+    assert "tokens/verify" in inspect.getsource(verifiers.verify_cloudflare_token)
+
+
+def test_every_verifier_type_exists_in_signatures():
+    sig_types = {t for t, *_ in detectors.SIGNATURES}
+    for t in verifiers.VERIFIERS:
+        assert t in sig_types, t

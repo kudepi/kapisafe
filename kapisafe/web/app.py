@@ -15,7 +15,7 @@ import streamlit as st
 # `streamlit run app.py` ile dogrudan calistirildiginda paket yolunu ekle
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
-from kapisafe import __version__, detectors, remediation, report, risk, sarif, scanner, verifiers  # noqa: E402
+from kapisafe import __version__, detectors, osint, remediation, report, risk, sarif, scanner, verifiers  # noqa: E402
 from kapisafe.web import theme  # noqa: E402
 
 FAVICON = os.path.join(os.path.dirname(__file__), "favicon.png")
@@ -92,7 +92,9 @@ def render_results(result, key: str):
 
 # ---------------------------------------------------------------- sayfa
 st.markdown(theme.topbar(__version__) + theme.hero(), unsafe_allow_html=True)
-tab_scan, tab_key, tab_repo, tab_how = st.tabs(["Tara", "Anahtar sorgula", "Genel depo", "Nasıl çalışır"])
+tab_scan, tab_key, tab_repo, tab_osint, tab_how = st.tabs(
+    ["Tara", "Anahtar sorgula", "Genel depo", "GitHub'da ara (OSINT)", "Nasıl çalışır"]
+)
 
 # ---- 1) Tara -------------------------------------------------------------
 with tab_scan:
@@ -192,7 +194,51 @@ with tab_repo:
     if st.session_state.get("repo") is not None:
         render_results(st.session_state["repo"], "repo")
 
-# ---- 4) Nasıl çalışır ------------------------------------------------------
+# ---- 4) GitHub'da ara (OSINT) ----------------------------------------------
+with tab_osint:
+    st.markdown('<div style="height:.8rem"></div>', unsafe_allow_html=True)
+    st.markdown(
+        "GitHub'ın **kendi resmî, herkese açık kod arama** servisinde hedefli arama yapar — "
+        "örneğin şirketinin özel anahtar ön ekinin başka birinin genel deposunda görünüp görünmediğini kontrol et."
+    )
+    st.markdown(
+        theme.note(
+            "Kapsam.",
+            "Bu, interneti rastgele taramaz. Yalnızca SENİN yazdığın tek bir sorguyu GitHub'ın kendi arama "
+            "uç noktasına gönderir ve dönen sonuçları aynı tespit motorundan geçirir. Kimliksiz arama GitHub "
+            "tarafından çok sıkı sınırlandığı için kendi GitHub token'ın gerekir.",
+        ),
+        unsafe_allow_html=True,
+    )
+    gh_token = st.text_input("GitHub Personal Access Token (kendi token'ın)", type="password",
+                             placeholder="ghp_… ya da github_pat_…")
+    gh_query = st.text_input("Arama sorgusu", placeholder='"SIRKET_API_" in:file  ·  "sirket.com" filename:.env')
+    st.caption('GitHub arama söz dizimini kullanır: `in:file`, `filename:`, `extension:`, `org:` gibi. '
+               'Token oluşturmak için: GitHub → Settings → Developer settings → Personal access tokens (kapsam seçmen gerekmez, salt-okunur arama için yeterli).')
+    if st.button("GitHub'da ara", type="primary", key="osint_btn"):
+        if not gh_token.strip():
+            st.warning("Kendi GitHub token'ını gir — kimliksiz arama desteklenmiyor.")
+        elif not gh_query.strip():
+            st.warning("Bir arama sorgusu yaz.")
+        else:
+            try:
+                with st.spinner("GitHub'da aranıyor…"):
+                    hits = osint.search_public_code(gh_query.strip(), gh_token.strip())
+            except (ValueError, RuntimeError) as e:
+                st.error(str(e))
+            else:
+                merged = scanner.ScanResult(source=f"GitHub arama: {gh_query}")
+                for h in hits:
+                    for f in h.findings:
+                        f.file = f"{h.repo}/{f.file.split(chr(47),1)[-1] if chr(47) in f.file else h.path}"
+                    merged.findings.extend(h.findings)
+                st.caption(f"{len(hits)} dosya tarandı.")
+                st.session_state["osint_result"] = merged
+    if st.session_state.get("osint_result") is not None:
+        render_results(st.session_state["osint_result"], "osint")
+
+
+# ---- 5) Nasıl çalışır ------------------------------------------------------
 with tab_how:
     st.markdown(theme.how_it_works(), unsafe_allow_html=True)
     a, b = st.columns(2)
@@ -202,7 +248,8 @@ with tab_how:
             f"- {len(detectors.SIGNATURES)} servis imzası, entropi ve base64 taraması\n"
             "- T.C. kimlik no (checksum), TR IBAN (mod-97), kredi kartı (Luhn) doğrulaması\n"
             "- Git geçmişi: sırrı ilk ekleyen kişi ve tarih\n"
-            "- GitHub, GitLab, Stripe, Slack, npm, SendGrid, OpenAI, Telegram, Discord, AWS canlı doğrulama\n"
+            "- 25 serviste canlı doğrulama: GitHub, GitLab, Stripe, Slack, npm, SendGrid, OpenAI, Telegram, Discord, AWS, "
+        "Cloudflare, DigitalOcean, Heroku, Notion, Linear, PagerDuty, CircleCI, Asana, Vercel, Datadog, New Relic\n"
             "- Risk skoru, SARIF, KVKK bildirim taslağı"
         )
     with b:
